@@ -3,18 +3,18 @@ import pandas as pd
 
 
 def generuj_towary(seed: int = 42) -> pd.DataFrame:
-    """Generuje początkowy stan magazynu sklepu sportowego."""
+    """Generuje początkowy stan magazynu sportowego w klimacie Las Vegas."""
     rng = random.Random(seed)
 
-    # Przykładowy asortyment sklepu sportowego (7 pozycji)
+    # 7 pozycji łączących asortyment sportowy i wizerunek kasyna rodem z Las Vegas
     asortyment = [
-        "Piłka nożna meczowa",
-        "Rakieta tenisowa",
-        "Hantle żeliwne 10 kg",
-        "Mata do jogi",
-        "Kask rowerowy MTB",
-        "Buty do biegania",
-        "Plecak trekkingowy 40L",
+        "Piłka meczowa Strip Gold Edition",
+        "Rakieta tenisowa Royal Flush Pro",
+        "Hantle żeliwne 10 kg High-Roller",
+        "Mata do jogi Velvet Roulette",
+        "Kask rowerowy MTB Neon Mirage",
+        "Buty do biegania Ace of Spades",
+        "Plecak trekkingowy 40L Jackpot Vault",
     ]
 
     # Losujemy początkowe stany magazynowe (liczby całkowite >= 0)
@@ -81,7 +81,7 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
 
 
 def oblicz_statystyki(df: pd.DataFrame, prog_niski: int = 10) -> dict[str, float | int]:
-    """Oblicza podstawowe wskaźniki KPI na podstawie bieżącego DataFrame."""
+    """Oblicza wskaźniki KPI na podstawie bieżącego DataFrame."""
     if df.empty:
         return {
             "suma_sztuk": 0,
@@ -89,6 +89,7 @@ def oblicz_statystyki(df: pd.DataFrame, prog_niski: int = 10) -> dict[str, float
             "sredni_stan": 0.0,
             "niski_stan": 0,
             "stan_zerowy": 0,
+            "lider_liczba": 0,
         }
 
     suma_sztuk = int(df["liczba"].sum())
@@ -96,6 +97,7 @@ def oblicz_statystyki(df: pd.DataFrame, prog_niski: int = 10) -> dict[str, float
     sredni_stan = round(float(df["liczba"].mean()), 1)
     niski_stan = int((df["liczba"] <= prog_niski).sum())
     stan_zerowy = int((df["liczba"] == 0).sum())
+    lider_liczba = int(df["liczba"].max())
 
     return {
         "suma_sztuk": suma_sztuk,
@@ -103,4 +105,19 @@ def oblicz_statystyki(df: pd.DataFrame, prog_niski: int = 10) -> dict[str, float
         "sredni_stan": sredni_stan,
         "niski_stan": niski_stan,
         "stan_zerowy": stan_zerowy,
+        "lider_liczba": lider_liczba,
     }
+
+
+def przygotuj_udzial_zapasow(df: pd.DataFrame) -> pd.DataFrame:
+    """Przygotowuje tabelę z udziałem procentowym każdej pozycji w zapasie."""
+    if df.empty:
+        return pd.DataFrame(columns=["nazwa", "liczba", "udzial_pct"])
+
+    wynik = df[["nazwa", "liczba"]].copy()
+    suma = int(wynik["liczba"].sum())
+    if suma > 0:
+        wynik["udzial_pct"] = (wynik["liczba"] / suma * 100).round(1)
+    else:
+        wynik["udzial_pct"] = 0.0
+    return wynik.sort_values(by="liczba", ascending=False, ignore_index=True)
