@@ -1,8 +1,11 @@
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from magazyn import (
     dopisz_ruch_do_historii,
     filtruj_towary,
+    formatuj_numer_dokumentu,
+    generuj_pdf_pz_wz,
     generuj_towary,
     oblicz_statystyki,
     pobierz_stan_towaru,
@@ -19,10 +22,10 @@ st.set_page_config(
 
 st.title("🎰 System WMS – Magazyn Sklepu Sportowego (Las Vegas Edition)")
 st.caption(
-    "♠ ♥ ♦ ♣ Etap 1 · Asortyment sportowy w klimacie kasyna z Las Vegas · Dane w pamięci sesji"
+    "♠ ♥ ♦ ♣ Etap 1 · Asortyment sportowy w stylu kasyna z Las Vegas · Dane w pamięci sesji"
 )
 
-# Inicjalizacja danych magazynowych i historii tylko raz na początku sesji
+# Inicjalizacja danych magazynowych, historii oraz liczników dokumentów PZ/WZ w sesji
 if "towary" not in st.session_state:
     poczatkowe_dane = generuj_towary(seed=42)
     st.session_state["towary"] = poczatkowe_dane
@@ -31,8 +34,17 @@ if "towary" not in st.session_state:
 
 if "historia" not in st.session_state:
     st.session_state["historia"] = pd.DataFrame(
-        columns=["czas", "operacja", "towar", "ilosc", "stan_po"]
+        columns=["numer_dok", "czas", "operacja", "towar", "ilosc", "stan_po"]
     )
+
+if "licznik_pz" not in st.session_state:
+    st.session_state["licznik_pz"] = 0
+
+if "licznik_wz" not in st.session_state:
+    st.session_state["licznik_wz"] = 0
+
+if "ostatni_dokument" not in st.session_state:
+    st.session_state["ostatni_dokument"] = None
 
 df_aktualny = st.session_state["towary"]
 df_historia = st.session_state["historia"]
@@ -64,13 +76,18 @@ with st.sidebar:
         )
         if st.button("Wyczyść historię sesji", width="stretch"):
             st.session_state["historia"] = pd.DataFrame(
-                columns=["czas", "operacja", "towar", "ilosc", "stan_po"]
+                columns=["numer_dok", "czas", "operacja", "towar", "ilosc", "stan_po"]
             )
             st.rerun()
 
 # Zakładki o odrębnych zadaniach
-zakladka_operacje, zakladka_analityka, zakladka_historia = st.tabs(
-    ["🎟️ Operacje WMS", "📊 Analityka i KPI", "📜 Dziennik ruchów"]
+zakladka_operacje, zakladka_analityka, zakladka_historia, zakladka_pdf = st.tabs(
+    [
+        "🎟️ Operacje WMS",
+        "📊 Analityka i KPI",
+        "📜 Dziennik ruchów",
+        "📄 Dokumenty PZ / WZ",
+    ]
 )
 
 with zakladka_operacje:
@@ -79,7 +96,11 @@ with zakladka_operacje:
     with kol_form:
         with st.form("formularz_wms"):
             st.subheader("Rejestracja ruchu magazynowego")
-            podpowiedz = dostepne_nazwy[0] if dostepne_nazwy else "Piłka meczowa Strip Gold Edition"
+            podpowiedz = (
+                dostepne_nazwy[0]
+                if dostepne_nazwy
+                else "Piłka meczowa Strip Gold Edition"
+            )
 
             towar = st.text_input(
                 "Towar",
@@ -237,3 +258,152 @@ with zakladka_historia:
             width="stretch",
             hide_index=True,
         )
+
+with zakladka_pdf:
+    st.subheader("Generowanie i wydruk dokumentów PZ / WZ (PDF)")
+    st.caption(
+        "Każdy wygenerowany dokument otrzymuje unikalny numer w bieżącej sesji."
+    )
+
+    kol_dok_form, kol_dok_podglad = st.columns([1.1, 1], gap="large")
+
+    with kol_dok_form:
+        with st.form("formularz_pdf_pz_wz"):
+            typ_dok = st.radio(
+                "Typ dokumentu",
+                ["PZ", "WZ"],
+                horizontal=True,
+                help="PZ – Przyjęcie Zewnętrzne, WZ – Wydanie Zewnętrzne",
+            )
+            towar_dok = st.selectbox(
+                "Towar",
+                dostepne_nazwy if dostepne_nazwy else ["Piłka meczowa Strip Gold Edition"],
+            )
+            ilosc_dok = st.number_input(
+                "Ilość na dokumencie", min_value=1, step=1, value=1
+            )
+            kontrahent_dok = st.text_input(
+                "Kontrahent / Punkt magazynowy",
+                value="Las Vegas Strip Pit #07",
+            )
+            uwagi_dok = st.text_input(
+                "Uwagi",
+                placeholder="np. Dostawa poranna / Wydanie na strefę VIP",
+            )
+            ksieguj_stan = st.checkbox(
+                "Zaktualizuj również stan w magazynie i dopisz do historii",
+                value=True,
+            )
+            generuj_btn = st.form_submit_button(
+                "Generuj dokument PDF", width="stretch"
+            )
+
+        if generuj_btn:
+            try:
+                stan_po_dok = pobierz_stan_towaru(df_aktualny, towar_dok) or 0
+                nowy_df = df_aktualny
+
+                if ksieguj_stan:
+                    if typ_dok == "PZ":
+                        nowy_df = przyjecie(df_aktualny, towar_dok, int(ilosc_dok))
+                        rodzaj_ruchu = "Przyjęcie"
+                    else:
+                        nowy_df = wydanie(df_aktualny, towar_dok, int(ilosc_dok))
+                        rodzaj_ruchu = "Wydanie"
+                    stan_po_dok = pobierz_stan_towaru(nowy_df, towar_dok) or 0
+
+                if typ_dok == "PZ":
+                    st.session_state["licznik_pz"] += 1
+                    numer_dok = formatuj_numer_dokumentu(
+                        "PZ", st.session_state["licznik_pz"]
+                    )
+                else:
+                    st.session_state["licznik_wz"] += 1
+                    numer_dok = formatuj_numer_dokumentu(
+                        "WZ", st.session_state["licznik_wz"]
+                    )
+
+                pdf_bytes = generuj_pdf_pz_wz(
+                    numer_dok=numer_dok,
+                    typ_dok=typ_dok,
+                    towar=towar_dok,
+                    ilosc=int(ilosc_dok),
+                    stan_po=stan_po_dok,
+                    kontrahent=kontrahent_dok,
+                    uwagi=uwagi_dok,
+                )
+
+                if ksieguj_stan:
+                    st.session_state["towary"] = nowy_df
+                    st.session_state["historia"] = dopisz_ruch_do_historii(
+                        st.session_state["historia"],
+                        rodzaj=rodzaj_ruchu,
+                        nazwa=towar_dok,
+                        n=int(ilosc_dok),
+                        stan_po=stan_po_dok,
+                        numer_dok=numer_dok,
+                    )
+
+                nazwa_pliku = f"{numer_dok.replace('/', '_')}.pdf"
+                st.session_state["ostatni_dokument"] = {
+                    "numer_dok": numer_dok,
+                    "typ_dok": typ_dok,
+                    "towar": towar_dok,
+                    "ilosc": int(ilosc_dok),
+                    "stan_po": int(stan_po_dok),
+                    "nazwa_pliku": nazwa_pliku,
+                    "pdf_bytes": pdf_bytes,
+                }
+                st.success(f"Wygenerowano dokument **{numer_dok}**.")
+                st.rerun()
+            except ValueError as blad:
+                st.error(str(blad))
+
+    with kol_dok_podglad:
+        st.subheader("Podgląd, pobieranie i wydruk")
+        ostatni = st.session_state.get("ostatni_dokument")
+        if ostatni is None:
+            st.info(
+                "Wypełnij formularz po lewej stronie i kliknij **Generuj dokument PDF**, "
+                "aby nadać numer dokumentowi i przygotować plik do pobrania lub druku."
+            )
+        else:
+            st.markdown(
+                f"**Numer dokumentu:** `{ostatni['numer_dok']}`  \n"
+                f"**Typ:** `{ostatni['typ_dok']}` | **Towar:** {ostatni['towar']} | "
+                f"**Ilość:** {ostatni['ilosc']} szt. | **Stan po:** {ostatni['stan_po']} szt."
+            )
+
+            st.download_button(
+                label=f"⬇️ Pobierz PDF ({ostatni['numer_dok']})",
+                data=ostatni["pdf_bytes"],
+                file_name=ostatni["nazwa_pliku"],
+                mime="application/pdf",
+                width="stretch",
+            )
+
+            # Przycisk otwierający okno dialogowe drukowania przeglądarki
+            components.html(
+                """
+                <button
+                    onclick="window.parent.print();"
+                    style="
+                        width: 100%;
+                        padding: 0.55rem 1rem;
+                        border-radius: 0.5rem;
+                        border: 1px solid rgba(128, 128, 128, 0.4);
+                        background-color: transparent;
+                        color: inherit;
+                        font-weight: 600;
+                        cursor: pointer;
+                    "
+                >
+                    🖨️ Drukuj widok / dokument
+                </button>
+                """,
+                height=52,
+            )
+            st.caption(
+                "Wskazówka: pobrany plik PDF możesz otworzyć i wydrukować bezpośrednio w czytniku PDF "
+                "lub użyć przycisku drukowania przeglądarki."
+            )
