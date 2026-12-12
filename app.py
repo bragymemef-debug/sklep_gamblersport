@@ -1,18 +1,6 @@
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
-from magazyn import (
-    dopisz_ruch_do_historii,
-    filtruj_towary,
-    formatuj_numer_dokumentu,
-    generuj_pdf_pz_wz,
-    generuj_towary,
-    oblicz_statystyki,
-    pobierz_stan_towaru,
-    przyjecie,
-    przygotuj_udzial_zapasow,
-    wydanie,
-)
+import magazyn
 
 st.set_page_config(
     page_title="VEGAS SPORTS WMS",
@@ -22,12 +10,11 @@ st.set_page_config(
 
 st.title("🎰 System WMS – Magazyn Sklepu Sportowego (Las Vegas Edition)")
 st.caption(
-    "♠ ♥ ♦ ♣ Etap 1 · Asortyment sportowy w stylu kasyna z Las Vegas · Dane w pamięci sesji"
+    "♠ ♥ ♦ ♣ Etap 1 · Asortyment sportowy w klimacie kasyna z Las Vegas · Dane w pamięci sesji"
 )
 
-# Inicjalizacja danych magazynowych, historii oraz liczników dokumentów PZ/WZ w sesji
 if "towary" not in st.session_state:
-    poczatkowe_dane = generuj_towary(seed=42)
+    poczatkowe_dane = magazyn.generuj_towary(seed=42)
     st.session_state["towary"] = poczatkowe_dane
     st.session_state["suma_startowa"] = int(poczatkowe_dane["liczba"].sum())
     st.session_state["pozycje_startowe"] = int(len(poczatkowe_dane))
@@ -48,8 +35,8 @@ if "ostatni_dokument" not in st.session_state:
 
 df_aktualny = st.session_state["towary"]
 df_historia = st.session_state["historia"]
+dostepne_nazwy = df_aktualny["nazwa"].tolist()
 
-# Panel boczny: wyszukiwarka towaru oraz historia ruchów magazynowych
 with st.sidebar:
     st.header("🔍 Wyszukiwarka i podgląd")
     szukana_fraza = st.text_input(
@@ -58,10 +45,9 @@ with st.sidebar:
     )
     tylko_niski = st.checkbox("Tylko niski stan (≤ 10 szt.)", value=False)
 
-    dostepne_nazwy = df_aktualny["nazwa"].tolist()
     if dostepne_nazwy:
         wybrany_podglad = st.selectbox("Szybki podgląd SKU", dostepne_nazwy)
-        stan_wybranego = pobierz_stan_towaru(df_aktualny, wybrany_podglad)
+        stan_wybranego = magazyn.pobierz_stan_towaru(df_aktualny, wybrany_podglad)
         st.info(f"**{wybrany_podglad}**\n\nStan bieżący: **{stan_wybranego} szt.**")
 
     st.divider()
@@ -80,7 +66,6 @@ with st.sidebar:
             )
             st.rerun()
 
-# Zakładki o odrębnych zadaniach
 zakladka_operacje, zakladka_analityka, zakladka_historia, zakladka_pdf = st.tabs(
     [
         "🎟️ Operacje WMS",
@@ -119,17 +104,17 @@ with zakladka_operacje:
         if zatwierdz:
             try:
                 if operacja == "Przyjęcie":
-                    zaktualizowany_df = przyjecie(
+                    zaktualizowany_df = magazyn.przyjecie(
                         st.session_state["towary"], towar, int(ilosc)
                     )
                 else:
-                    zaktualizowany_df = wydanie(
+                    zaktualizowany_df = magazyn.wydanie(
                         st.session_state["towary"], towar, int(ilosc)
                     )
 
-                nowy_stan = pobierz_stan_towaru(zaktualizowany_df, towar) or 0
+                nowy_stan = magazyn.pobierz_stan_towaru(zaktualizowany_df, towar) or 0
                 st.session_state["towary"] = zaktualizowany_df
-                st.session_state["historia"] = dopisz_ruch_do_historii(
+                st.session_state["historia"] = magazyn.dopisz_ruch_do_historii(
                     st.session_state["historia"],
                     rodzaj=operacja,
                     nazwa=towar,
@@ -145,7 +130,7 @@ with zakladka_operacje:
 
     with kol_tabela:
         st.subheader("Aktualny stan magazynowy")
-        df_widok = filtruj_towary(
+        df_widok = magazyn.filtruj_towary(
             df_aktualny,
             fraza=szukana_fraza,
             tylko_niski_stan=tylko_niski,
@@ -162,7 +147,7 @@ with zakladka_operacje:
         )
 
 with zakladka_analityka:
-    kpi = oblicz_statystyki(df_aktualny, prog_niski=10)
+    kpi = magazyn.oblicz_statystyki(df_aktualny, prog_niski=10)
     roznica_sztuk = int(kpi["suma_sztuk"]) - int(st.session_state["suma_startowa"])
     roznica_pozycji = int(kpi["liczba_pozycji"]) - int(st.session_state["pozycje_startowe"])
 
@@ -211,7 +196,7 @@ with zakladka_analityka:
             )
         with kol_w2:
             st.subheader("Udział w zapasie (%)")
-            df_udzial = przygotuj_udzial_zapasow(df_aktualny)
+            df_udzial = magazyn.przygotuj_udzial_zapasow(df_aktualny)
             st.bar_chart(
                 df_udzial,
                 x="nazwa",
@@ -300,30 +285,34 @@ with zakladka_pdf:
 
         if generuj_btn:
             try:
-                stan_po_dok = pobierz_stan_towaru(df_aktualny, towar_dok) or 0
+                stan_po_dok = magazyn.pobierz_stan_towaru(df_aktualny, towar_dok) or 0
                 nowy_df = df_aktualny
 
                 if ksieguj_stan:
                     if typ_dok == "PZ":
-                        nowy_df = przyjecie(df_aktualny, towar_dok, int(ilosc_dok))
+                        nowy_df = magazyn.przyjecie(
+                            df_aktualny, towar_dok, int(ilosc_dok)
+                        )
                         rodzaj_ruchu = "Przyjęcie"
                     else:
-                        nowy_df = wydanie(df_aktualny, towar_dok, int(ilosc_dok))
+                        nowy_df = magazyn.wydanie(
+                            df_aktualny, towar_dok, int(ilosc_dok)
+                        )
                         rodzaj_ruchu = "Wydanie"
-                    stan_po_dok = pobierz_stan_towaru(nowy_df, towar_dok) or 0
+                    stan_po_dok = magazyn.pobierz_stan_towaru(nowy_df, towar_dok) or 0
 
                 if typ_dok == "PZ":
                     st.session_state["licznik_pz"] += 1
-                    numer_dok = formatuj_numer_dokumentu(
+                    numer_dok = magazyn.formatuj_numer_dokumentu(
                         "PZ", st.session_state["licznik_pz"]
                     )
                 else:
                     st.session_state["licznik_wz"] += 1
-                    numer_dok = formatuj_numer_dokumentu(
+                    numer_dok = magazyn.formatuj_numer_dokumentu(
                         "WZ", st.session_state["licznik_wz"]
                     )
 
-                pdf_bytes = generuj_pdf_pz_wz(
+                pdf_bytes = magazyn.generuj_pdf_pz_wz(
                     numer_dok=numer_dok,
                     typ_dok=typ_dok,
                     towar=towar_dok,
@@ -335,7 +324,7 @@ with zakladka_pdf:
 
                 if ksieguj_stan:
                     st.session_state["towary"] = nowy_df
-                    st.session_state["historia"] = dopisz_ruch_do_historii(
+                    st.session_state["historia"] = magazyn.dopisz_ruch_do_historii(
                         st.session_state["historia"],
                         rodzaj=rodzaj_ruchu,
                         nazwa=towar_dok,
@@ -381,29 +370,7 @@ with zakladka_pdf:
                 mime="application/pdf",
                 width="stretch",
             )
-
-            # Przycisk otwierający okno dialogowe drukowania przeglądarki
-            components.html(
-                """
-                <button
-                    onclick="window.parent.print();"
-                    style="
-                        width: 100%;
-                        padding: 0.55rem 1rem;
-                        border-radius: 0.5rem;
-                        border: 1px solid rgba(128, 128, 128, 0.4);
-                        background-color: transparent;
-                        color: inherit;
-                        font-weight: 600;
-                        cursor: pointer;
-                    "
-                >
-                    🖨️ Drukuj widok / dokument
-                </button>
-                """,
-                height=52,
-            )
             st.caption(
-                "Wskazówka: pobrany plik PDF możesz otworzyć i wydrukować bezpośrednio w czytniku PDF "
-                "lub użyć przycisku drukowania przeglądarki."
+                "Aby wydrukować dokument, pobierz plik PDF powyżej i otwórz go w przeglądarce "
+                "lub programie do obsługi PDF, a następnie użyj polecenia Drukuj (`Ctrl+P` / `Cmd+P`)."
             )
