@@ -1,3 +1,4 @@
+from datetime import datetime
 import random
 import pandas as pd
 
@@ -17,7 +18,6 @@ def generuj_towary(seed: int = 42) -> pd.DataFrame:
         "Plecak trekkingowy 40L Jackpot Vault",
     ]
 
-    # Losujemy początkowe stany magazynowe (liczby całkowite >= 0)
     dane = [{"nazwa": produkt, "liczba": rng.randint(5, 30)} for produkt in asortyment]
 
     df = pd.DataFrame(dane)
@@ -34,17 +34,12 @@ def przyjecie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
     if n <= 0:
         raise ValueError("Liczba przyjmowanych sztuk musi być większa od zera.")
 
-    # Pracujemy na kopii, aby nie modyfikować oryginalnej tabeli
     nowy_df = df.copy()
-
-    # Sprawdzamy, czy towar istnieje już w kartotece (ignorując wielkość liter)
     maska = nowy_df["nazwa"].str.lower() == nazwa_czysta.lower()
 
     if maska.any():
-        # Zgodne z pandas 3.x (Copy-on-Write): jednoetapowe przypisanie przez .loc
         nowy_df.loc[maska, "liczba"] = nowy_df.loc[maska, "liczba"] + int(n)
     else:
-        # Dopisanie nowej pozycji przez pd.concat
         nowy_wiersz = pd.DataFrame([{"nazwa": nazwa_czysta, "liczba": int(n)}])
         nowy_df = pd.concat([nowy_df, nowy_wiersz], ignore_index=True)
 
@@ -74,10 +69,60 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
             f"Dostępne: {aktualny_stan} szt., próba wydania: {n} szt."
         )
 
-    # Aktualizacja stanu przez .loc (przy stanie 0 wiersz pozostaje w tabeli)
     nowy_df.loc[maska, "liczba"] = aktualny_stan - int(n)
     nowy_df["liczba"] = nowy_df["liczba"].astype(int)
     return nowy_df
+
+
+def pobierz_stan_towaru(df: pd.DataFrame, nazwa: str) -> int | None:
+    """Zwraca bieżący stan towaru (bez względu na wielkość liter) lub None."""
+    nazwa_czysta = nazwa.strip()
+    if not nazwa_czysta or df.empty:
+        return None
+    maska = df["nazwa"].str.lower() == nazwa_czysta.lower()
+    if not maska.any():
+        return None
+    return int(df.loc[maska, "liczba"].iloc[0])
+
+
+def filtruj_towary(
+    df: pd.DataFrame, fraza: str = "", tylko_niski_stan: bool = False, prog: int = 10
+) -> pd.DataFrame:
+    """Filtruje tabelę towarów po nazwie oraz progu niskiego stanu."""
+    wynik = df.copy()
+    fraza_czysta = fraza.strip().lower()
+
+    if fraza_czysta:
+        wynik = wynik.loc[wynik["nazwa"].str.lower().str.contains(fraza_czysta, na=False)]
+
+    if tylko_niski_stan:
+        wynik = wynik.loc[wynik["liczba"] <= prog]
+
+    return wynik.reset_index(drop=True)
+
+
+def dopisz_ruch_do_historii(
+    historia_df: pd.DataFrame,
+    rodzaj: str,
+    nazwa: str,
+    n: int,
+    stan_po: int,
+) -> pd.DataFrame:
+    """Dopisuje wpis ruchu magazynowego do tabeli historii w pamięci."""
+    nowy_wpis = pd.DataFrame(
+        [
+            {
+                "czas": datetime.now().strftime("%H:%M:%S"),
+                "operacja": rodzaj,
+                "towar": nazwa.strip(),
+                "ilosc": int(n),
+                "stan_po": int(stan_po),
+            }
+        ]
+    )
+    if historia_df.empty:
+        return nowy_wpis
+    return pd.concat([nowy_wpis, historia_df], ignore_index=True)
 
 
 def oblicz_statystyki(df: pd.DataFrame, prog_niski: int = 10) -> dict[str, float | int]:
@@ -92,20 +137,13 @@ def oblicz_statystyki(df: pd.DataFrame, prog_niski: int = 10) -> dict[str, float
             "lider_liczba": 0,
         }
 
-    suma_sztuk = int(df["liczba"].sum())
-    liczba_pozycji = int(len(df))
-    sredni_stan = round(float(df["liczba"].mean()), 1)
-    niski_stan = int((df["liczba"] <= prog_niski).sum())
-    stan_zerowy = int((df["liczba"] == 0).sum())
-    lider_liczba = int(df["liczba"].max())
-
     return {
-        "suma_sztuk": suma_sztuk,
-        "liczba_pozycji": liczba_pozycji,
-        "sredni_stan": sredni_stan,
-        "niski_stan": niski_stan,
-        "stan_zerowy": stan_zerowy,
-        "lider_liczba": lider_liczba,
+        "suma_sztuk": int(df["liczba"].sum()),
+        "liczba_pozycji": int(len(df)),
+        "sredni_stan": round(float(df["liczba"].mean()), 1),
+        "niski_stan": int((df["liczba"] <= prog_niski).sum()),
+        "stan_zerowy": int((df["liczba"] == 0).sum()),
+        "lider_liczba": int(df["liczba"].max()),
     }
 
 
