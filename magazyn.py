@@ -1,5 +1,7 @@
 from datetime import datetime
 import random
+import unicodedata
+from fpdf import FPDF
 import pandas as pd
 
 
@@ -101,17 +103,26 @@ def filtruj_towary(
     return wynik.reset_index(drop=True)
 
 
+def formatuj_numer_dokumentu(typ_dok: str, kolejny_numer: int) -> str:
+    """Buduje unikalny numer dokumentu PZ lub WZ, np. PZ/2026/12/0001."""
+    skrot = "PZ" if typ_dok.upper() == "PZ" else "WZ"
+    teraz = datetime.now()
+    return f"{skrot}/{teraz:%Y}/{teraz:%m}/{int(kolejny_numer):04d}"
+
+
 def dopisz_ruch_do_historii(
     historia_df: pd.DataFrame,
     rodzaj: str,
     nazwa: str,
     n: int,
     stan_po: int,
+    numer_dok: str = "-",
 ) -> pd.DataFrame:
     """Dopisuje wpis ruchu magazynowego do tabeli historii w pamięci."""
     nowy_wpis = pd.DataFrame(
         [
             {
+                "numer_dok": numer_dok,
                 "czas": datetime.now().strftime("%H:%M:%S"),
                 "operacja": rodzaj,
                 "towar": nazwa.strip(),
@@ -159,3 +170,67 @@ def przygotuj_udzial_zapasow(df: pd.DataFrame) -> pd.DataFrame:
     else:
         wynik["udzial_pct"] = 0.0
     return wynik.sort_values(by="liczba", ascending=False, ignore_index=True)
+
+
+def _bezpieczny_tekst_pdf(tekst: str) -> str:
+    """Zamienia polskie znaki na bezpieczne znaki dla standardowej czcionki PDF."""
+    zamiany = str.maketrans(
+        {
+            "ą": "a",
+            "ć": "c",
+            "ę": "e",
+            "ł": "l",
+            "ń": "n",
+            "ó": "o",
+            "ś": "s",
+            "ź": "z",
+            "ż": "z",
+            "Ą": "A",
+            "Ć": "C",
+            "Ę": "E",
+            "Ł": "L",
+            "Ń": "N",
+            "Ó": "O",
+            "Ś": "S",
+            "Ź": "Z",
+            "Ż": "Z",
+        }
+    )
+    oczyszczony = tekst.translate(zamiany)
+    normalizowany = unicodedata.normalize("NFKD", oczyszczony)
+    return normalizowany.encode("latin-1", errors="replace").decode("latin-1")
+
+
+def generuj_pdf_pz_wz(
+    numer_dok: str,
+    typ_dok: str,
+    towar: str,
+    ilosc: int,
+    stan_po: int,
+    kontrahent: str = "Magazyn Centralny Vegas Sports",
+    uwagi: str = "",
+) -> bytes:
+    """Generuje dokument PDF (PZ lub WZ) w pamięci i zwraca jego zawartość w bajtach."""
+    if not numer_dok.strip():
+        raise ValueError("Numer dokumentu nie może być pusty.")
+    if not towar.strip():
+        raise ValueError("Nazwa towaru nie może być pusta.")
+    if ilosc <= 0:
+        raise ValueError("Ilość na dokumencie musi być większa od zera.")
+
+    skrot = "PZ" if typ_dok.upper() == "PZ" else "WZ"
+    pelna_nazwa_dok = (
+        "PRZYJECIE ZEWNĘTRZNE (PZ)" if skrot == "PZ" else "WYDANIE ZEWNĘTRZNE (WZ)"
+    )
+    data_wystawienia = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    # Nagłówek dokumentu
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 10, _bezpieczny_tekst_pdf("VEGAS SPORTS WMS - DOKUMENT MAGAZYNOWY"), ln=True)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, _bezpieczny_tekst_pdf(f"{pelna_nazwa_dok}
