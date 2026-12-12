@@ -9,7 +9,6 @@ def generuj_towary(seed: int = 42) -> pd.DataFrame:
     """Generuje początkowy stan magazynu sportowego w klimacie Las Vegas."""
     rng = random.Random(seed)
 
-    # 7 pozycji łączących asortyment sportowy i wizerunek kasyna rodem z Las Vegas
     asortyment = [
         "Piłka meczowa Strip Gold Edition",
         "Rakieta tenisowa Royal Flush Pro",
@@ -173,7 +172,7 @@ def przygotuj_udzial_zapasow(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _bezpieczny_tekst_pdf(tekst: str) -> str:
-    """Zamienia polskie znaki na bezpieczne znaki dla standardowej czcionki PDF."""
+    """Zamienia polskie znaki na bezpieczne znaki dla podstawowej czcionki PDF."""
     zamiany = str.maketrans(
         {
             "ą": "a",
@@ -210,7 +209,7 @@ def generuj_pdf_pz_wz(
     kontrahent: str = "Magazyn Centralny Vegas Sports",
     uwagi: str = "",
 ) -> bytes:
-    """Generuje dokument PDF (PZ lub WZ) w pamięci i zwraca jego zawartość w bajtach."""
+    """Generuje dokument PDF (PZ lub WZ) w pamięci i zwraca zawartość jako bytes."""
     if not numer_dok.strip():
         raise ValueError("Numer dokumentu nie może być pusty.")
     if not towar.strip():
@@ -228,9 +227,51 @@ def generuj_pdf_pz_wz(
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
 
-    # Nagłówek dokumentu
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, _bezpieczny_tekst_pdf("VEGAS SPORTS WMS - DOKUMENT MAGAZYNOWY"), ln=True)
 
     pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, _bezpieczny_tekst_pdf(f"{pelna_nazwa_dok}
+    pdf.cell(0, 8, _bezpieczny_tekst_pdf(f"{pelna_nazwa_dok} | Nr: {numer_dok}"), ln=True)
+
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, _bezpieczny_tekst_pdf(f"Data wystawienia: {data_wystawienia}"), ln=True)
+    pdf.cell(
+        0,
+        6,
+        _bezpieczny_tekst_pdf(
+            f"Kontrahent / Punkt: {kontrahent.strip() or 'Nie wskazano'}"
+        ),
+        ln=True,
+    )
+    if uwagi.strip():
+        pdf.cell(0, 6, _bezpieczny_tekst_pdf(f"Uwagi: {uwagi.strip()}"), ln=True)
+
+    pdf.ln(6)
+
+    pdf.set_fill_color(230, 232, 238)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(12, 8, "Lp.", border=1, fill=True, align="C")
+    pdf.cell(98, 8, _bezpieczny_tekst_pdf("Nazwa towaru"), border=1, fill=True)
+    pdf.cell(25, 8, _bezpieczny_tekst_pdf("Ilosc"), border=1, fill=True, align="R")
+    pdf.cell(25, 8, "J.m.", border=1, fill=True, align="C")
+    pdf.cell(30, 8, _bezpieczny_tekst_pdf("Stan po"), border=1, fill=True, align="R")
+    pdf.ln()
+
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(12, 8, "1", border=1, align="C")
+    pdf.cell(98, 8, _bezpieczny_tekst_pdf(towar.strip()), border=1)
+    pdf.cell(25, 8, str(int(ilosc)), border=1, align="R")
+    pdf.cell(25, 8, "szt.", border=1, align="C")
+    pdf.cell(30, 8, str(int(stan_po)), border=1, align="R")
+    pdf.ln(16)
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.cell(90, 6, "..................................................", align="C")
+    pdf.cell(10, 6, "")
+    pdf.cell(90, 6, "..................................................", align="C")
+    pdf.ln()
+    pdf.cell(90, 5, _bezpieczny_tekst_pdf("Osoba wydająca / przyjmująca"), align="C")
+    pdf.cell(10, 5, "")
+    pdf.cell(90, 5, _bezpieczny_tekst_pdf("Osoba odbierająca / zatwierdzająca"), align="C")
+
+    return bytes(pdf.output())
